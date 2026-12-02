@@ -2,11 +2,17 @@
 // One line, 101 characters, 18 words: the complaint of a houseplant
 // nobody has watered, in the plant's own voice.
 // Nothing is built and nothing runs: the entry is the line itself.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const complaint =
   "I have been blinking SOS in leaf-droop Morse code for nine waterless days. You thought I was dancing.";
+
+// The final line is fixed: 101 characters, 18 words. These constants pin
+// it down so any accidental edit to the line fails loudly here instead of
+// silently shipping a different entry.
+const EXPECTED_CHARS = 101;
+const EXPECTED_WORDS = 18;
 
 // Judge's brief, in order: the line must read as a one-line complaint
 // from a houseplant that has not been watered, with the neglect clear
@@ -44,11 +50,40 @@ function validateEntry(text: string): number {
   if (words > 20) {
     throw new Error(`complaint must be at most 20 words, got ${words}`);
   }
+  // The entry line is fixed: it must be exactly the approved 101-character,
+  // 18-word line. A shorter or longer line means the line was edited by
+  // mistake, so fail hard instead of submitting the wrong text.
+  if (chars !== EXPECTED_CHARS) {
+    throw new Error(
+      `complaint must be exactly ${EXPECTED_CHARS} characters, got ${chars}`,
+    );
+  }
+  if (words !== EXPECTED_WORDS) {
+    throw new Error(
+      `complaint must be exactly ${EXPECTED_WORDS} words, got ${words}`,
+    );
+  }
   if (text.trim().length === 0) {
     throw new Error("complaint must not be only whitespace");
   }
   if (text.includes("\n")) {
     throw new Error("complaint must be a single line (no newline)");
+  }
+  if (text.includes("\r")) {
+    throw new Error("complaint must not contain a carriage return");
+  }
+  if (text.includes("\t")) {
+    throw new Error("complaint must not contain a tab");
+  }
+  // Reject control characters and other non-printable code points so no
+  // invisible byte can slip into the submitted line.
+  for (const ch of text) {
+    const code = ch.codePointAt(0)!;
+    if (code < 0x20 || code === 0x7f) {
+      throw new Error(
+        `complaint must not contain control character U+${code.toString(16).padStart(4, "0")}`,
+      );
+    }
   }
   if (text !== text.trim()) {
     throw new Error("complaint must have no leading or trailing whitespace");
@@ -66,4 +101,18 @@ const outDir = process.env.MAKEFUN_OUTPUT_DIR || "/output";
 mkdirSync(outDir, { recursive: true });
 const outPath = join(outDir, "entry.txt");
 writeFileSync(outPath, complaint, "utf8");
+
+// Self-check: read the file back and prove the bytes on disk are exactly
+// the validated line — same text, same 101 characters, still one line.
+// If the write was truncated, re-encoded or polluted, fail hard here
+// instead of letting a corrupt entry reach the grader.
+const written = readFileSync(outPath, "utf8");
+if (written !== complaint) {
+  throw new Error(
+    `entry.txt does not match the validated line (wrote ${[...written].length} chars, expected ${chars})`,
+  );
+}
+if ([...written].length !== EXPECTED_CHARS || written.includes("\n")) {
+  throw new Error("entry.txt failed the read-back check: not one 101-character line");
+}
 console.log(`wrote ${chars}-character entry to ${outPath}`);
